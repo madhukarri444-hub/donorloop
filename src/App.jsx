@@ -1,55 +1,46 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { GITHUB_URL, REPO_URL, STORAGE_KEY } from "./config/constants";
 import { downloadCsv } from "./utils/exportCsv";
-const GROUPS = ["O-","O+","A-","A+","B-","B+","AB-","AB+"];
-const COMPAT = { "O-":["O-"],"O+":["O-","O+"],"A-":["O-","A-"],"A+":["O-","O+","A-","A+"],"B-":["O-","B-"],"B+":["O-","O+","B-","B+"],"AB-":["O-","A-","B-","AB-"],"AB+":GROUPS };
-const SEED = {
-  donors: [
-    { id: 1, name: "Arjun K", group: "O+", area: "Payakaraopeta", daysAgo: 125, verified: true },
-    { id: 2, name: "Divya S", group: "O-", area: "Visakhapatnam", daysAgo: 165, verified: true },
-    { id: 3, name: "Rakesh M", group: "B+", area: "Tuni", daysAgo: 42, verified: true },
-    { id: 4, name: "Harini P", group: "A+", area: "Visakhapatnam", daysAgo: 102, verified: true },
-  ],
-  requests: [{ id: 101, caseName: "Ward B Emergency (Demo)", hospital: "KGH Visakhapatnam", group: "O+", units: 2, urgency: "critical", accepted: ["Arjun K"], status: "open" }],
-};
+
+const COMPAT = { "O-": ["O-","O+","A-","A+","B-","B+","AB-","AB+"], "O+": ["O+","A+","B+","AB+"], "A-": ["A-","A+","AB-","AB+"], "A+": ["A+","AB+"], "B-": ["B-","B+","AB-","AB+"], "B+": ["B+","AB+"], "AB-": ["AB-","AB+"], "AB+": ["AB+"] };
+const SEED_DONORS = [
+  { id: 1, name: "Arjun", group: "O-", area: "Vizag", lastDaysAgo: 120 },
+  { id: 2, name: "Meena", group: "A+", area: "Kakinada", lastDaysAgo: 45 },
+  { id: 3, name: "Vikram", group: "B+", area: "Payakaraopeta", lastDaysAgo: 140 },
+];
 export default function App() {
-  const [data, setData] = useState(() => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || SEED; } catch { return SEED; } });
-  const [form, setForm] = useState({ caseName: "", hospital: "", group: "O+", units: 1, urgency: "high" });
+  const [data, setData] = useState(() => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || { donors: SEED_DONORS, reqGroup: "A+", areaFilter: "" }; } catch { return { donors: SEED_DONORS, reqGroup: "A+", areaFilter: "" }; } });
+  const [name, setName] = useState(""); const [group, setGroup] = useState("O+"); const [area, setArea] = useState("Vizag"); const [days, setDays] = useState(120);
   useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch {} }, [data]);
-  const addReq = (e) => {
-    e.preventDefault(); if (!form.caseName.trim()) return;
-    setData({ ...data, requests: [{ id: Date.now(), ...form, units: Number(form.units)||1, accepted: [], status: "open" }, ...data.requests] });
-    setForm({ caseName: "", hospital: "", group: "O+", units: 1, urgency: "high" });
+  const addDonor = (e) => {
+    e.preventDefault(); if (!name.trim()) return;
+    setData((d) => ({ ...d, donors: [{ id: Date.now(), name: name.trim(), group, area: area.trim()||"Local", lastDaysAgo: Number(days)||0 }, ...d.donors] }));
+    setName("");
   };
-  const accept = (reqId, donorName) => setData({ ...data, requests: data.requests.map((r) => {
-    if (r.id !== reqId || r.accepted.includes(donorName)) return r;
-    const accepted = [...r.accepted, donorName];
-    return { ...r, accepted, status: accepted.length >= r.units ? "fulfilled" : "open" };
-  }) });
+  const logDonationToday = (id) => setData((d) => ({ ...d, donors: d.donors.map((x) => x.id === id ? { ...x, lastDaysAgo: 0 } : x) }));
+  const removeDonor = (id) => setData((d) => ({ ...d, donors: d.donors.filter((x) => x.id !== id) }));
+  const matches = data.donors.filter((d) => (!data.areaFilter.trim() || d.area.toLowerCase().includes(data.areaFilter.toLowerCase())));
   return (<div className="wrap">
-    <header className="header"><div className="brand"><div className="logo">DL</div><div><h1>DonorLoop</h1><div className="muted">Blood Compatibility Matching &amp; 90-Day Eligibility (Demo Data)</div></div></div>
-      <div className="row"><button className="btn" onClick={()=>downloadCsv("donorloop-requests.csv", data.requests)}>Export CSV</button><button className="btn" onClick={()=>setData(SEED)}>Reset</button><a className="btn primary" href={REPO_URL} target="_blank" rel="noreferrer">GitHub ?</a></div></header>
-    <section className="kpis">
-      <div className="kpi"><div className="label">Active Requests</div><h2>{data.requests.filter((r)=>r.status==="open").length}</h2></div>
-      <div className="kpi"><div className="label">Eligible Donors (90d+)</div><h2>{data.donors.filter((d)=>d.daysAgo>=90).length} / {data.donors.length}</h2></div>
-      <div className="kpi"><div className="label">Fulfilled Cases</div><h2>{data.requests.filter((r)=>r.status==="fulfilled").length}</h2></div>
-    </section>
-    <form className="card" onSubmit={addReq}><h3>Broadcast Blood Request</h3><div className="grid">
-      <input className="input" placeholder="Patient / Case Label" value={form.caseName} onChange={(e)=>setForm({...form,caseName:e.target.value})} />
-      <input className="input" placeholder="Hospital" value={form.hospital} onChange={(e)=>setForm({...form,hospital:e.target.value})} />
-      <select className="input" value={form.group} onChange={(e)=>setForm({...form,group:e.target.value})}>{GROUPS.map((g)=><option key={g}>{g}</option>)}</select>
-      <input className="input" type="number" min={1} max={10} value={form.units} onChange={(e)=>setForm({...form,units:e.target.value})} />
-      <select className="input" value={form.urgency} onChange={(e)=>setForm({...form,urgency:e.target.value})}><option value="critical">Critical</option><option value="high">High</option><option value="standard">Standard</option></select>
-    </div><button className="btn primary" style={{marginTop:12}} type="submit">+ Publish Request</button></form>
-    {data.requests.map((r) => {
-      const matches = data.donors.filter((d) => COMPAT[r.group].includes(d.group));
-      const pct = Math.min(100, Math.round((r.accepted.length / r.units) * 100));
-      return (<div key={r.id} className="card"><div className="between"><div><h3>{r.caseName}</h3><div className="muted">{r.hospital || "Local Hospital"} ? Blood Group <strong>{r.group}</strong> ? <span className={`pill ${r.status==="fulfilled"?"ok":"bad"}`}>{r.status.toUpperCase()}</span></div></div><strong>{r.accepted.length} / {r.units} units ({pct}%)</strong></div>
-        <div className="bar"><div style={{width:`${pct}%`}} /></div>
-        <div className="grid">{matches.map((d)=>(<div key={d.id} className="item between"><div><strong>{d.name}</strong> <span className="pill">{d.group}</span><div className="muted">{d.area} ? {d.daysAgo>=90 ? `Eligible (${d.daysAgo}d ago)` : `Cooldown (${d.daysAgo}d)`}</div></div>
-          <button className="btn primary" disabled={r.status==="fulfilled"||d.daysAgo<90||r.accepted.includes(d.name)} onClick={()=>accept(r.id,d.name)}>{r.accepted.includes(d.name)?"Accepted":"Accept"}</button></div>))}</div>
-      </div>);
-    })}
-    <footer className="footer"><span>DonorLoop ? SHORE 5th Edition</span><a href={GITHUB_URL} target="_blank" rel="noreferrer">{GITHUB_URL}</a></footer>
+    <header className="header"><div className="brand"><div className="logo">DL</div><div><h1>DonorLoop</h1><div className="muted">Blood Compatibility, Donor Registry &amp; 90-Day Cooldown Log</div></div></div>
+      <div className="row"><button className="btn" onClick={()=>downloadCsv("donorloop.csv", data.donors)}>Export CSV</button><a className="btn primary" href={REPO_URL} target="_blank" rel="noreferrer">GitHub ↗</a></div></header>
+    <div className="card"><h3>Recipient Requirement Filter</h3><div className="grid">
+      <select className="input" value={data.reqGroup} onChange={(e)=>setData({...data,reqGroup:e.target.value})}>{Object.keys(COMPAT).map((g)=><option key={g}>{g}</option>)}</select>
+      <input className="input" placeholder="Filter by city / hospital area" value={data.areaFilter} onChange={(e)=>setData({...data,areaFilter:e.target.value})} />
+    </div></div>
+    <form className="card" onSubmit={addDonor}><h3>Register Donor</h3><div className="grid">
+      <input className="input" placeholder="Donor name" value={name} onChange={(e)=>setName(e.target.value)} />
+      <select className="input" value={group} onChange={(e)=>setGroup(e.target.value)}>{Object.keys(COMPAT).map((g)=><option key={g}>{g}</option>)}</select>
+      <input className="input" placeholder="Area" value={area} onChange={(e)=>setArea(e.target.value)} />
+      <input className="input" type="number" min="0" placeholder="Days since last donation" value={days} onChange={(e)=>setDays(e.target.value)} />
+      <button className="btn primary" type="submit">+ Register</button>
+    </div></form>
+    <div className="card"><h3>Donor Directory</h3>
+      {matches.map((d)=>{ const eligible = d.lastDaysAgo >= 90; const compat = (COMPAT[d.group]||[]).includes(data.reqGroup); return (
+        <div key={d.id} className="item between"><div><strong>{d.name}</strong> · <span className="pill">{d.group}</span> · {d.area} · {d.lastDaysAgo}d ago
+          <span className={"pill " + (eligible?"ok":"warn")}>{eligible?"ELIGIBLE":"COOLDOWN"}</span>
+          <span className={"pill " + (compat?"ok":"bad")}>{compat?"COMPATIBLE":"MISMATCH"}</span></div>
+          <div className="row"><button className="btn primary" onClick={()=>logDonationToday(d.id)}>Log Donated Today</button><button className="btn danger" onClick={()=>removeDonor(d.id)}>Remove</button></div></div>
+      ); })}</div>
+    <footer className="footer"><span>DonorLoop · SHORE 5th Edition</span><a href={GITHUB_URL} target="_blank" rel="noreferrer">{GITHUB_URL}</a></footer>
   </div>);
 }
